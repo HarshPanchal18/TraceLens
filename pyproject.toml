@@ -1,0 +1,19 @@
+[project]
+name = "trace-lens-mcp"
+version = "0.1.0"
+description = "Distributed trace DAG analyzer and bottleneck extractor MCP server"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+]
+
+[project.scripts]
+trace-lens-mcp = "trace_lens.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trace_lens"]

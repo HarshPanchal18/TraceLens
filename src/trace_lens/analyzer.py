@@ -1,0 +1,68 @@
+from .models import Span
+from collections import defaultdict
+
+
+def _merged_children_duration(children: list[Span]) -> int:
+    """
+    Calculates total wall-clock ms covered by child spans (merging overlaps)
+    Answers: Out of the entire timeline, during how many microseconds was at least one child running?
+    """
+
+    if not children:
+        return 0
+
+    # sort duration pair chronologically from earliest start to latest start
+    intervals = sorted((child.start, child.end) for child in children)
+
+    # put very first child as active time block, using a list so we can stretch its 'end'
+    merged = [list(intervals[0])]
+
+    # compare each next child against the last merged block (merged[-1])
+    for start, end in intervals[1:]:
+        last_end = merged[-1][1]
+
+        # the new child started before the previous child finished.
+        # instead of adding a new block, merge them by stretching merged[-1][1] to max(last_end, end)
+        if start <= last_end:
+            merged[-1][1] = max(last_end, end)
+        # the previous child already finished before new child began, so adding a brand-new time block
+        else:
+            merged.append([start, end])
+
+    # clean sum, non overlaping blocks
+    return sum(end - start for start, end in merged)
+
+
+def find_bottlenecks(spans: list[Span]) -> list[dict]:
+    """
+    Ranks spans by exclusive self-time (total-duration minus merged-child-duration)
+    """
+
+    if not spans:
+        return []
+
+    # Group children under their parent_span_id
+    children_by_parent: dict[str, list[Span]] = defaultdict(list)
+    for span in spans:
+        if span.parent_span_id:
+            children_by_parent[span.parent_span_id].append(span)
+
+    results = []
+
+    for span in spans:
+        kids = children_by_parent.get(span.span_id, [])
+        children_time_us = _merged_children_duration(kids)
+        self_time_us = max(span.duration - children_time_us, 0)
+
+        results.append(
+            {
+                "service": span.service_name,
+                "operation": span.operation_name,
+                "span_id": span.span_id,
+                "self_time_ms": round(self_time_us / 1000, 2),
+                "total_time_ms": round(span.duration / 1000, 2),
+            }
+        )
+
+    # Sort slowest self-time first
+    return sorted(results, key=lambda item: item["self_time_ms"], reverse=True)

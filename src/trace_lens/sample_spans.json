@@ -1,0 +1,38 @@
+[
+  {
+    "trace_id": "t1",
+    "span_id": "root",
+    "parent_span_id": null,
+    "service_name": "api-gateway",
+    "operation_name": "POST /recommend",
+    "start": 1000000,
+    "duration": 1000000
+  },
+  {
+    "trace_id": "t1",
+    "span_id": "feat",
+    "parent_span_id": "root",
+    "service_name": "feature-store",
+    "operation_name": "redis.get",
+    "start": 1050000,
+    "duration": 200000
+  },
+  {
+    "trace_id": "t1",
+    "span_id": "embed",
+    "parent_span_id": "root",
+    "service_name": "embedding-svc",
+    "operation_name": "onnx.encode",
+    "start": 1100000,
+    "duration": 850000
+  },
+  {
+    "trace_id": "t1",
+    "span_id": "qdrant",
+    "parent_span_id": "embed",
+    "service_name": "vector-db",
+    "operation_name": "qdrant.search",
+    "start": 1800000,
+    "duration": 120000
+  }
+]

@@ -33,13 +33,47 @@ def _merged_children_duration(children: list[Span]) -> int:
     return sum(end - start for start, end in merged)
 
 
-def find_bottlenecks(spans: list[Span]) -> list[dict]:
+def extract_critical_path(spans: list[Span]) -> list[Span]:
+    """Walks from the root span down to the leaf that finished latest."""
+
+    if not spans:
+        return []
+
+    span_by_id = {s.span_id: s for s in spans}
+    children_by_parent: dict[str, list[Span]] = defaultdict(list)
+    roots: list[Span] = []
+
+    for span in spans:
+        if span.parent_span_id and span.parent_span_id in span_by_id:
+            # if child span
+            children_by_parent[span.parent_span_id].append(span)
+        else:
+            # else root span
+            roots.append(span)
+
+    # start at the root span that finished latest
+    current: Span | None = max(roots, key=lambda r: r.end)
+    path: list[Span] = []
+
+    while current is not None:
+        path.append(current)
+        kids = children_by_parent.get(current.span_id, [])
+        if not kids:
+            break
+
+        # follow whichever child blocked the parent the longest (latest end timestamp)
+        current = max(kids, key=lambda c: c.end)
+
+    return path
+
+
+def find_bottlenecks(spans: list[Span]) -> dict:
     """
     Ranks spans by exclusive self-time (total-duration minus merged-child-duration)
     """
 
     if not spans:
-        return []
+        return {"bottlenecks": [], "critical_path": []}
 
     # Group children under their parent_span_id
     children_by_parent: dict[str, list[Span]] = defaultdict(list)
@@ -47,22 +81,37 @@ def find_bottlenecks(spans: list[Span]) -> list[dict]:
         if span.parent_span_id:
             children_by_parent[span.parent_span_id].append(span)
 
+    critical_spans = extract_critical_path(spans)
+    critical_ids = {s.span_id for s in critical_spans}
+    trace_start = min(s.start for s in spans)
+
     results = []
 
     for span in spans:
         kids = children_by_parent.get(span.span_id, [])
-        children_time_us = _merged_children_duration(kids)
-        self_time_us = max(span.duration - children_time_us, 0)
+        children_time = _merged_children_duration(kids)
+        self_time = max(span.duration - children_time, 0)
 
         results.append(
             {
                 "service": span.service_name,
                 "operation": span.operation_name,
                 "span_id": span.span_id,
-                "self_time_ms": round(self_time_us / 1000, 2),
+                "parent_span_id": span.parent_span_id,
+                "offset_ms": round((span.start - trace_start) / 1000, 2),
+                "self_time_ms": round(self_time / 1000, 2),
                 "total_time_ms": round(span.duration / 1000, 2),
+                "on_critical_path": span.span_id in critical_ids,
             }
         )
 
-    # Sort slowest self-time first
-    return sorted(results, key=lambda item: item["self_time_ms"], reverse=True)
+    # sort slowest self-time first
+    ranked = sorted(results, key=lambda item: item["self_time_ms"], reverse=True)
+
+    return {
+        "critical_path": [
+            f"{s.service_name}::{s.operation_name} ({round(s.duration / 1000, 2)} ms)"
+            for s in critical_spans
+        ],
+        "bottlenecks": ranked,
+    }

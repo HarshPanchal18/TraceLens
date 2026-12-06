@@ -121,3 +121,42 @@ Right now, `extract_critical_path` assumes a parent waits synchronously until it
 
 Later, if you analyze asynchronous **fire-and-forget** spans (like publishing to Kafka where a consumer processes it 5 seconds after the HTTP response already returned),
 we can filter candidate children to `c.end <= current.end + clock_skew_tolerance` so background workers don't hijack the synchronous request's critical path.
+
+## Jaeger setup
+
+Install requirements:
+
+  ```bash
+  curl -LsSf https://astral.sh/uv/install.sh | sh  # install uv
+  uv init --package # only for a new project
+  uv add opentelemetry-sdk
+  uv add opentelemetry-exporter-otlp-proto-http
+  uv sync
+  ```
+
+Start Docker container of Jaeger to trace our 4 services:
+
+  ```bash
+  docker run -d --name jaeger \
+    -p 16686:16686 \
+    -p 4317:4317 \
+    -p 4318:4318 \
+    jaegertracing/all-in-one:latest
+  ```
+
+Open `http://localhost:16686` to verify the UI loads (the Service dropdown will be empty until a trace arrives).
+
+## Preview of All service's tracings
+
+![traces.png](./assets/traces.png)
+
+- In waterfall, Hover over the black middle strip of the trace which is identified as **critical-path** by saying `A segment on the critical path of the overall trace/request/workflow`.
+
+- `api-gateway` (`POST /recommend`): The black line runs from `0µs` to `~550ms` while the gateway is actively working. Once `embedding-svc` starts at `~550ms`, the black line disappears from `api-gateway` (because it is now sitting idle waiting) and reappears as a tiny sliver at the very end (`~1.41s` $\rightarrow$ `1.46s`) for response serialization.
+- `feature-store` (`redis.get`, `200.47ms`): Solid brown bar with no black strip - Jaeger visually confirms it ran concurrently and never blocked the request.
+- `embedding-svc` (`onnx.encode`, `853.81ms`): The black strip runs from `~550ms` until `1.28s` (its own self-time), pauses while waiting on `vector-db`, and resumes briefly after `qdrant.search` finishes.
+- `vector-db` (`qdrant.search`, `120.31ms`): Black strip runs across the entire bar because it is a leaf span on the critical path.
+
+### Why total duration is 1.46s instead of 1.0s?
+
+`SimpleSpanProcessor` exports each span synchronously over HTTP when its with block exits, so the first run incurred `~450ms` of cold HTTP connection setup.

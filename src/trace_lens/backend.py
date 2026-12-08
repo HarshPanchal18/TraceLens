@@ -84,3 +84,60 @@ def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
         )
 
     return spans
+
+
+async def fetch_jaeger_trace(trace_id: str) -> list[Span]:
+    """Fetches a trace by ID from Jaeger and returns normalized Span objects."""
+
+    url = f"{get_jaeger_url()}/api/traces/{trace_id.strip()}"
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(url)
+        if response.status_code == 404:
+            raise ValueError(f"Trace {trace_id}")
+
+        response.raise_for_status()
+
+        return parse_jaeger_trace(response.json())
+
+
+async def search_jaeger_traces(
+    service: str, min_duration_ms: int = 500, limit: int = 10
+) -> list[JsonDict]:
+    """Queries Jaeger for slow traces matching a service and returns compact summaries."""
+
+    url = f"{get_jaeger_url()}/api/traces"
+    params = {"service": service, "minDuration": f"{min_duration_ms}ms", "limit": limit}
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(url, params=params)
+        response.raise_for_status()
+        payload = response.json()
+
+    summaries: list[JsonDict] = []
+
+    for trace_obj in payload.get("data") or []:
+        spans = parse_jaeger_trace({"data": [trace_obj]})
+        if not spans:
+            continue
+
+        by_id = {s.span_id for s in spans}
+        roots = [
+            s for s in spans if not s.parent_span_id or s.parent_span_id not in by_id
+        ]
+
+        root = max(roots, key=lambda s: s.duration) if roots else spans[0]
+
+        summaries.append(
+            {
+                "trace_id": root.trace_id,
+                "root_service": root.service_name,
+                "root_operation": root.operation_name,
+                "duration_ms": round(root.duration / 1000, 2),
+                "span_count": len(spans),
+                "services": sorted({s.service_name for s in spans}),
+                "has_errors": any(s.status == "ERROR" for s in spans),
+            }
+        )
+
+    return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)

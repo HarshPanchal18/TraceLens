@@ -4,8 +4,8 @@ from collections import defaultdict
 
 def _merged_children_duration(children: list[Span]) -> int:
     """
-    Calculates total wall-clock ms covered by child spans (merging overlaps)
-    Answers: Out of the entire timeline, during how many microseconds was at least one child running?
+    Sorts and merges overlapping child [start, end] intervals
+    so concurrent child spans are not double-counted when subtracting child duration from a parent span's total duration
     """
 
     if not children:

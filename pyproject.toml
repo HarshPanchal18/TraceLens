@@ -1,6 +1,6 @@
 [project]
 name = "trace-lens-mcp"
-version = "0.3.0"
+version = "0.4.0"
 description = "Distributed trace DAG analyzer and bottleneck extractor MCP server"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -8,6 +8,7 @@ dependencies = [
     "mcp>=2.0.0",
     "opentelemetry-sdk",
     "opentelemetry-exporter-otlp-proto-http",
+    "httpx>=0.27.0",
 ]
 
 [project.scripts]

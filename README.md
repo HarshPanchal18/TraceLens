@@ -2,7 +2,36 @@
 
 Distributed trace DAG analyzer and bottleneck extractor MCP server
 
-## Which child has took longer span from the start to end of a unit process regardless of any compute described in `sample_spans.json`? (v0.1.0)
+## Configuration & Local Verification
+
+1. Run Jaeger All-in-OneExpose port 16686 for the Web UI / Query API and port `4318` for OTLP HTTP ingestion:
+
+    ```bash
+    docker run -d --name jaeger \
+    -p 16686:16686 \
+    -p 4317:4317 \
+    -p 4318:4318 \
+    jaegertracing/all-in-one:latest
+    ```
+
+2. Emit a Multi-Service Test TraceUse emit_trace.py (configured with OTLP_ENDPOINT = "http://<jaeger-host>:4318/v1/traces") to generate a 4-service trace (api-gateway $\rightarrow$ parallel feature-store + embedding-svc $\rightarrow$ nested vector-db):
+
+    ```bash
+    uv run --with opentelemetry-sdk --with opentelemetry-exporter-otlp-proto-http python emit_trace.py
+    ```
+
+3. Launch TraceLens with MCP Inspector
+    Set JAEGER_URL to the Query API endpoint (:16686) before starting the server:
+
+    ```bash
+    JAEGER_URL="http://localhost:16686" uv run --with "mcp[cli]" mcp dev trace_lens.server:mcp
+    ```
+
+Call `search_slow_traces` with `{"service": "api-gateway", "min_duration_ms": 500}` to retrieve the active `trace_id`, then pass that trace_id to analyze_trace to verify the critical path (api-gateway $\rightarrow$ embedding-svc $\rightarrow$ vector-db) and confirm `feature-store` reports **"on_critical_path": false**.
+
+## Project Evaluotions over time
+
+### Which child has took longer span from the start to end of a unit process regardless of any compute described in `sample_spans.json`? (v0.1.0)
 
 ```json
 {
@@ -49,7 +78,7 @@ Because we are strictly analyzing timestamp geometry right now, any time a span'
 
 ---
 
-## Critical Path Walk
+### Critical Path Walk
 
 ```json
 {
@@ -115,14 +144,14 @@ That proves they executed in parallel rather than waiting for one to finish befo
 
 (Contrast that with `vector-db`, whose **parent_span_id** is `embed` and **offset_ms** is `800.0` - it started inside **embedding-svc**'s [100, 950] window as a _nested child call_, not a parallel sibling.)
 
-### One Edge Case to Keep in Mind
+#### One Edge Case to Keep in Mind
 
 Right now, `extract_critical_path` assumes a parent waits synchronously until its latest child finishes (`max(kids, key=lambda c: c.end)`).
 
 Later, if you analyze asynchronous **fire-and-forget** spans (like publishing to Kafka where a consumer processes it 5 seconds after the HTTP response already returned),
 we can filter candidate children to `c.end <= current.end + clock_skew_tolerance` so background workers don't hijack the synchronous request's critical path.
 
-## Jaeger setup
+### Jaeger setup
 
 Install requirements:
 
@@ -146,7 +175,7 @@ Start Docker container of Jaeger to trace our 4 services:
 
 Open `http://localhost:16686` to verify the UI loads (the Service dropdown will be empty until a trace arrives).
 
-## Preview of All service's tracings
+### Preview of All service's tracings
 
 ![traces.png](./assets/traces.png)
 
@@ -157,6 +186,83 @@ Open `http://localhost:16686` to verify the UI loads (the Service dropdown will 
 - `embedding-svc` (`onnx.encode`, `853.81ms`): The black strip runs from `~550ms` until `1.28s` (its own self-time), pauses while waiting on `vector-db`, and resumes briefly after `qdrant.search` finishes.
 - `vector-db` (`qdrant.search`, `120.31ms`): Black strip runs across the entire bar because it is a leaf span on the critical path.
 
-### Why total duration is 1.46s instead of 1.0s?
+#### Why total duration is 1.46s instead of 1.0s?
 
 `SimpleSpanProcessor` exports each span synchronously over HTTP when its with block exits, so the first run incurred `~450ms` of cold HTTP connection setup.
+
+### End-to-end live analysis against Jaeger
+
+1. Start Jaeger
+2. Start MCP Server, Connect the server
+3. Emit Traces to the Jaeger (`python3 emit_tracer.py`)
+4. After getting `trace_id` from emitter, pass it under `analyze_trace` tool to get result similar to:
+
+    ```json
+    {
+      "critical_path": [
+        "api-gateway::POST /recommend (1508.36 ms)",
+        "embedding-svc::onnx.encode (873.39 ms)",
+        "vector-db::qdrant.search (134.88 ms)"
+      ],
+      "bottlenecks": [
+        {
+          "service": "embedding-svc",
+          "operation": "onnx.encode",
+          "span_id": "5b591f5ce0e42649",
+          "parent_span_id": "5974d1c3c6b7a117",
+          "offset_ms": 551.99,
+          "self_time_ms": 738.51,
+          "total_time_ms": 873.39,
+          "on_critical_path": true
+        },
+        {
+          "service": "api-gateway",
+          "operation": "POST /recommend",
+          "span_id": "5974d1c3c6b7a117",
+          "parent_span_id": null,
+          "offset_ms": 0.0,
+          "self_time_ms": 584.02,
+          "total_time_ms": 1508.36,
+          "on_critical_path": true
+        },
+        {
+          "service": "feature-store",
+          "operation": "redis.get",
+          "span_id": "0ea8b6f0b2027b74",
+          "parent_span_id": "5974d1c3c6b7a117",
+          "offset_ms": 501.04,
+          "self_time_ms": 200.47,
+          "total_time_ms": 200.47,
+          "on_critical_path": false
+        },
+        {
+          "service": "vector-db",
+          "operation": "qdrant.search",
+          "span_id": "105d57b43d368d0c",
+          "parent_span_id": "5b591f5ce0e42649",
+          "offset_ms": 1282.63,
+          "self_time_ms": 134.88,
+          "total_time_ms": 134.88,
+          "on_critical_path": true
+        }
+      ]
+    }
+    ```
+
+>`search_slow_traces` $\rightarrow$ `fetch_jaeger_trace` $\rightarrow$ `parse_jaeger_trace` $\rightarrow$ `find_bottlenecks`
+
+#### What this live output shows
+
+- **Critical Path Verified**: `api-gateway` (1508.36 ms) $\rightarrow$ `embedding-svc` (873.39 ms) $\rightarrow$ `vector-db` (134.88 ms) matches Jaeger's waterfall down to the millisecond.
+
+- **Parallelism Confirmed via Coordinates**: Both `feature-store` (offset_ms: 501.04, ends at 701.51 ms) and `embedding-svc` (offset_ms: 551.99, ends at 1425.38 ms) share parent_span_id: "5974d1c3c6b7a117", overlap between 551.99 ms and 701.51 ms, and `feature-store` is accurately flagged `"on_critical_path": false`.
+
+- **Real Instrumentation Overhead Caught**: Notice how `api-gateway` jumped from 100 ms in your synthetic JSON to 584.02 ms of self-time here. Because `emit_trace.py` uses **SimpleSpanProcessor** (which blocks synchronously on HTTP export), trace-lens caught the ~480 ms spent opening HTTP connections to Jaeger while `POST /recommend` was still open.
+
+### MCP Tool Reference
+
+| Tool | Parameters | Behavior |
+|---|---|---|
+| search_slow_traces | service: str <br> min_duration_ms: int = 500 <br> lookback_minutes: int = 60 <br> limit: int = 10 | Queries /api/traces for a target service and returns traces sorted by root duration descending (trace_id ,  duration_ms ,  span_count ,  services ,  has_errors). |
+| analyze_trace | trace_id: str | Fetches /api/traces/{trace_id}, normalizes spans via parse_jaeger_trace,  and returns critical_path plus spans ranked by `self_time_ms`. |
+| analyze_trace_file | file_path: str | Runs the same find_bottlenecks engine against a local JSON array of flat span objects. |

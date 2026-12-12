@@ -195,7 +195,23 @@ Open `http://localhost:16686` to verify the UI loads (the Service dropdown will 
 1. Start Jaeger
 2. Start MCP Server, Connect the server
 3. Emit Traces to the Jaeger (`python3 emit_tracer.py`)
-4. After getting `trace_id` from emitter, pass it under `analyze_trace` tool to get result similar to:
+4. Search Jaeger for recent slow traces involving a target service (e.x. `api-gateway`) so you can pick a `trace_id` to inspect with `analyze_trace`
+
+    ```json
+    [
+      {
+        "trace_id": "3301fc12a95ac936747445f7fc98fe3d",
+        "root_service": "api-gateway",
+        "root_operation": "POST /recommend",
+        "duration_ms": 1492.89,
+        "span_count": 4,
+        "services": ["api-gateway", "embedding-svc", "feature-store", "vector-db"],
+        "has_errors": false
+      }
+    ]
+    ```
+
+5. After getting `trace_id` from emitter, pass it under `analyze_trace` tool to get result similar to:
 
     ```json
     {
@@ -258,6 +274,96 @@ Open `http://localhost:16686` to verify the UI loads (the Service dropdown will 
 - **Parallelism Confirmed via Coordinates**: Both `feature-store` (offset_ms: 501.04, ends at 701.51 ms) and `embedding-svc` (offset_ms: 551.99, ends at 1425.38 ms) share parent_span_id: "5974d1c3c6b7a117", overlap between 551.99 ms and 701.51 ms, and `feature-store` is accurately flagged `"on_critical_path": false`.
 
 - **Real Instrumentation Overhead Caught**: Notice how `api-gateway` jumped from 100 ms in your synthetic JSON to 584.02 ms of self-time here. Because `emit_trace.py` uses **SimpleSpanProcessor** (which blocks synchronously on HTTP export), trace-lens caught the ~480 ms spent opening HTTP connections to Jaeger while `POST /recommend` was still open.
+
+---
+
+#### _(Optional quick test)_
+
+If you want to verify error surfacing, temporarily add `**db_span.record_exception(TimeoutError("Qdrant search timed out after 120ms"))**` inside `emit_trace.py`'s `qdrant.search` block, emit a trace, and inspect it.
+
+E.x.
+
+```python
+def call_embedding_pipeline(parent_ctx: context.Context) -> None:
+    time.sleep(0.05)    # stagger start by 50ms
+    with embed_tracer.start_as_current_span("onnx.encode", context=parent_ctx) as embed_span:
+        embed_span.set_attribute("model.name", "bge-small-en")
+        time.sleep(0.73)    # 730ms of self-work
+
+        child_ctx = trace.set_span_in_context(embed_span)
+        with qdrant_tracer.start_as_current_span("qdrant.search",context=child_ctx) as db_span:
+            db_span.set_attribute("db.system","qdrant")
+            db_span.record_exception(
+                TimeoutError("Qdrant search timed out after 120ms")
+            )  # Records an exception as a span event.
+            time.sleep(0.12)    # 120ms
+```
+
+`vector-db` will flip to **"status": "ERROR"** with **"exception.type": "TimeoutError"** and **"exception.message": "Qdrant search timed out after 120ms"**.
+
+```json
+{
+  "critical_path": [
+    "api-gateway::POST /recommend (1466.73 ms)",
+    "embedding-svc::onnx.encode (854.34 ms)",
+    "vector-db::qdrant.search (120.87 ms)"
+  ],
+  "bottlenecks": [
+    {
+      "service": "embedding-svc",
+      "operation": "onnx.encode",
+      "span_id": "2d09ddde1d159827",
+      "parent_span_id": "af77383581fd99a9",
+      "offset_ms": 558.85,
+      "self_time_ms": 733.47,
+      "total_time_ms": 854.34,
+      "on_critical_path": true,
+      "status": "OK",
+      "tags": { "model.name": "bge-small-en" }
+    },
+    {
+      "service": "api-gateway",
+      "operation": "POST /recommend",
+      "span_id": "af77383581fd99a9",
+      "parent_span_id": null,
+      "offset_ms": 0.0,
+      "self_time_ms": 561.25,
+      "total_time_ms": 1466.73,
+      "on_critical_path": true,
+      "status": "OK",
+      "tags": { "http.method": "POST" }
+    },
+    {
+      "service": "feature-store",
+      "operation": "redis.get",
+      "span_id": "a7fe28c006d6810b",
+      "parent_span_id": "af77383581fd99a9",
+      "offset_ms": 507.71,
+      "self_time_ms": 200.19,
+      "total_time_ms": 200.19,
+      "on_critical_path": false,
+      "status": "OK",
+      "tags": { "db.system": "redis" }
+    },
+    {
+      "service": "vector-db",
+      "operation": "qdrant.search",
+      "span_id": "b050a41bc2f15d10",
+      "parent_span_id": "2d09ddde1d159827",
+      "offset_ms": 1289.19,
+      "self_time_ms": 120.87,
+      "total_time_ms": 120.87,
+      "on_critical_path": true,
+      "status": "ERROR",
+      "tags": {
+        "db.system": "qdrant",
+        "exception.type": "TimeoutError",
+        "exception.message": "Qdrant search timed out after 120ms"
+      }
+    }
+  ]
+}
+```
 
 ### MCP Tool Reference
 

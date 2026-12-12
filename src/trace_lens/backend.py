@@ -84,6 +84,9 @@ def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
         # Flatten tag list into a dict and infer OK/ERROR status in a single pass
         tags, status = __extract_tags(raw.get("tags", []))
 
+        # merge any exception events recorded in Jaeger span logs
+        status = _extract_error_logs(raw.get("logs", []), tags, status)
+
         spans.append(
             Span(
                 trace_id=raw["traceID"],
@@ -178,3 +181,25 @@ async def search_jaeger_traces(
 
     # Sort slowest traces first regardless of Jaeger's internal return order
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
+
+
+def _extract_error_logs(raw_logs: list[JsonDict], tags: JsonDict, status: str) -> str:
+    # OpenTelemetry stores span.record_exception() payloads inside Jaeger's 'logs' array
+
+    for entry in raw_logs:
+        fields = {
+            f["key"]: f["value"]
+            for f in entry.get("fields", [])
+            if "key" in f and "value" in f
+        }
+
+        if fields.get("event") == "exception" or "exception.message" in fields:
+            status = "ERROR"
+
+            if "exception.type" in fields:
+                tags["exception.type"] = fields["exception.type"]
+
+            if "exception.message" in fields:
+                tags["exception.message"] = fields["exception.message"]
+
+    return status

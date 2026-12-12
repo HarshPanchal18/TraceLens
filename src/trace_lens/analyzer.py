@@ -92,18 +92,25 @@ def find_bottlenecks(spans: list[Span]) -> dict:
         children_time = _merged_children_duration(kids)
         self_time = max(span.duration - children_time, 0)
 
-        results.append(
-            {
-                "service": span.service_name,
-                "operation": span.operation_name,
-                "span_id": span.span_id,
-                "parent_span_id": span.parent_span_id,
-                "offset_ms": round((span.start - trace_start) / 1000, 2),
-                "self_time_ms": round(self_time / 1000, 2),
-                "total_time_ms": round(span.duration / 1000, 2),
-                "on_critical_path": span.span_id in critical_ids,
-            }
-        )
+        # a curated filter so only domain-relevant attributes appear in the bottleneck JSON
+        diagnostic_tags = _filter_diagnostic_tags(span.tags)
+
+        entry = {
+            "service": span.service_name,
+            "operation": span.operation_name,
+            "span_id": span.span_id,
+            "parent_span_id": span.parent_span_id,
+            "offset_ms": round((span.start - trace_start) / 1000, 2),
+            "self_time_ms": round(self_time / 1000, 2),
+            "total_time_ms": round(span.duration / 1000, 2),
+            "on_critical_path": span.span_id in critical_ids,
+            "status": span.status,
+        }
+
+        if diagnostic_tags:
+            entry["tags"] = diagnostic_tags
+
+        results.append(entry)
 
     # sort slowest self-time first
     ranked = sorted(results, key=lambda item: item["self_time_ms"], reverse=True)
@@ -114,4 +121,32 @@ def find_bottlenecks(spans: list[Span]) -> dict:
             for s in critical_spans
         ],
         "bottlenecks": ranked,
+    }
+
+
+DIAGNOSTIC_TAG_KEYS = {
+    "http.method",
+    "http.route",
+    "http.status_code",
+    "rpc.grpc.status_code",
+    "db.system",
+    "db.operation",
+    "db.statement",
+    "model.name",
+    "error",
+    "otel.status_description",
+}
+
+DIAGNOSTIC_TAG_PREFIXES = (
+    "exception.",
+    "error.",
+)
+
+
+def _filter_diagnostic_tags(tags: dict) -> dict:
+    # Keep only high-signal attributes to avoid bloating the MCP response with SDK boilerplate
+    return {
+        k: v
+        for k, v in tags.items()
+        if k in DIAGNOSTIC_TAG_KEYS or k.startswith(DIAGNOSTIC_TAG_PREFIXES)
     }

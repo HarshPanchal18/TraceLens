@@ -8,15 +8,37 @@ try:
 except ImportError:
     from trace_lens.models import Span
 
-DEFAULT_JAEGER_URL = "http://172.18.106.160:16686"
-
 type JsonDict = dict[str, Any]
 
+DEFAULT_JAEGER_URL = "http://172.18.106.160:16686"
+DEFAULT_TEMPO_URL = "http://172.18.106.160:3200"
 
-def get_jaeger_url() -> str:
-    # strip trailing slash
+
+def get_backend_type() -> str:
+    backend = os.getenv("TRACE_BACKEND", "jaeger").strip().lower()
+
+    if backend not in {"jaeger", "tempo"}:
+        raise ValueError(
+            f"Unsupported TRACE_BACKEND '{backend}'. Expected 'jaeger' or 'tempo'."
+        )
+
+    return backend
+
+
+def get_backend_url(backend: str):
+    explicit_url = os.getenv("TRACE_BACKEND_URL")
+    if explicit_url:
+        return explicit_url.rstrip("/")
+
+    if backend == "tempo":
+        return os.getenv("TEMPO_URL", DEFAULT_TEMPO_URL).rstrip("/")
+
     return os.getenv("JAEGER_URL", DEFAULT_JAEGER_URL).rstrip("/")
 
+
+# --------------------------------
+# Jaeger Normalization & Client
+# --------------------------------
 
 def __extract_parent_id(references: list[JsonDict]) -> str | None:
     """
@@ -85,7 +107,7 @@ def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
         tags, status = __extract_tags(raw.get("tags", []))
 
         # merge any exception events recorded in Jaeger span logs
-        status = _extract_error_logs(raw.get("logs", []), tags, status)
+        status = _extract_log_errors(raw.get("logs", []), tags, status)
 
         spans.append(
             Span(
@@ -104,17 +126,17 @@ def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
     return spans
 
 
-async def fetch_jaeger_trace(trace_id: str) -> list[Span]:
+async def fetch_jaeger_trace(trace_id: str, base_url: str) -> list[Span]:
     """Fetches a trace by ID from Jaeger and returns normalized Span objects."""
 
-    url = f"{get_jaeger_url()}/api/traces/{trace_id.strip()}"
+    url = f"{base_url}/api/traces/{trace_id.strip()}"
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         response = await client.get(url)
 
         # Convert Jaeger's 404 into a clean ValueError so the MCP tool returns a readable message
         if response.status_code == 404:
-            raise ValueError(f"Trace {trace_id}")
+            raise ValueError(f"Trace {trace_id} not found in Jaeger")
 
         response.raise_for_status()
 
@@ -123,6 +145,7 @@ async def fetch_jaeger_trace(trace_id: str) -> list[Span]:
 
 async def search_jaeger_traces(
     service: str,
+    base_url: str,
     min_duration_ms: int = 500,
     lookback_minutes: int = 60,
     limit: int = 10,
@@ -133,7 +156,7 @@ async def search_jaeger_traces(
     end_us = int(time.time() * 1_000_000)
     start_us = end_us - (lookback_minutes * 60 * 1_000_000)
 
-    url = f"{get_jaeger_url()}/api/traces"
+    url = f"{base_url}/api/traces"
     params = {
         "service": service,
         "minDuration": f"{min_duration_ms}ms",
@@ -157,7 +180,7 @@ async def search_jaeger_traces(
         if not spans:
             continue
 
-        by_id = {s.span_id for s in spans}
+        by_id = {s.span_id: s for s in spans}
         roots = [
             s for s in spans if not s.parent_span_id or s.parent_span_id not in by_id
         ]
@@ -183,7 +206,7 @@ async def search_jaeger_traces(
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
 
 
-def _extract_error_logs(raw_logs: list[JsonDict], tags: JsonDict, status: str) -> str:
+def _extract_log_errors(raw_logs: list[JsonDict], tags: JsonDict, status: str) -> str:
     # OpenTelemetry stores span.record_exception() payloads inside Jaeger's 'logs' array
 
     for entry in raw_logs:

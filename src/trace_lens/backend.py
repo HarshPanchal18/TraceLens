@@ -1,6 +1,7 @@
 import os
 import time
 import httpx
+import base64
 from typing import Any
 
 try:
@@ -224,5 +225,85 @@ def _extract_log_errors(raw_logs: list[JsonDict], tags: JsonDict, status: str) -
 
             if "exception.message" in fields:
                 tags["exception.message"] = fields["exception.message"]
+
+    return status
+
+
+# --------------------------------
+# Grafana Tempo (OTLP JSON) Normalization & Client
+# --------------------------------
+
+
+def _normalize_otlp_id(raw_id: str) -> str:
+    # Tempo's HTTP API usually returns lowercase hex IDs, but standard OTLP Protobuf-JSON
+    # exporters encode 16-byte trace IDs (24 chars) and 8-byte span IDs (12 chars) in Base64
+
+    cleaned = raw_id.strip()
+    if not cleaned:
+        return ""
+
+    try:
+        # if it is already valid hexadecimal, normalize casing and return directly
+        int(cleaned, base=16)
+        return cleaned.lower()
+    except ValueError:
+        # decode Base64 bytes into lowercase hex so parent/child ID lookups match consistently
+        return base64.b64decode(cleaned).hex()
+
+
+def _unwrap_otlp_value(value_obj: JsonDict) -> Any:
+    # OTLP wraps every attribute value in a single-key type envelope (e.g. {"intValue": "200"})
+
+    if "stringValue" in value_obj:
+        return value_obj["stringValue"]
+
+    if "intValue" in value_obj:
+        return int(value_obj["intValue"])
+
+    if "floatValue" in value_obj:
+        return float(value_obj["floatValue"])
+
+    if "boolValue" in value_obj:
+        return bool(value_obj["boolValue"])
+
+    if "arrayValue" in value_obj:
+        values = value_obj["arrayValue"].get("values", "")
+        return [_unwrap_otlp_value(v) for v in values]
+
+    return str(value_obj)
+
+
+def _extract_otlp_attributes(raw_attrs: list[JsonDict]) -> JsonDict:
+    attrs: JsonDict = {}
+
+    for item in raw_attrs:
+        key = item.get("key")
+        value = item.get("value")
+
+        # skip incomplete attribute entries lacking either a key or typed value dict
+        if not key or not isinstance(value, dict):
+            continue
+
+        attrs[key] = value
+
+    return attrs
+
+
+def _extract_otlp_events(
+    raw_events: list[JsonDict], tags: JsonDict, status: str
+) -> str:
+    # OTLP records span.record_exception() calls inside the span's 'events' list
+
+    for event in raw_events:
+        event_attrs = _extract_otlp_attributes(event.get("attributes", []))
+
+        if event.get("name") == "exception" or "exception.message" in event_attrs:
+            status = "ERROR"
+
+            if "exception.type" in event_attrs:
+                tags["exception.type"] = event_attrs["exception.type"]
+
+            if "exception.message" in event_attrs:
+                tags["exception.message"] = event_attrs["exception.message"]
 
     return status

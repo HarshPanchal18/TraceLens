@@ -1,7 +1,7 @@
 [project]
 name = "trace-lens-mcp"
-version = "0.4.0"
-description = "Distributed trace DAG analyzer and bottleneck extractor MCP server"
+version = "0.5.0"
+description = "Distributed trace DAG analyzer and bottleneck extractor for Jaeger and Tempo"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -25,3 +25,7 @@ packages = ["src/trace_lens"]
 dev = [
     "mcp[cli]>=2.0.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/HarshPanchal18/TraceLens"
+Issues = "https://github.com/HarshPanchal18/TraceLens/issues"

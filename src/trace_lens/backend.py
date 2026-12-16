@@ -307,3 +307,140 @@ def _extract_otlp_events(
                 tags["exception.message"] = event_attrs["exception.message"]
 
     return status
+
+
+def parse_tempo_trace(payload: JsonDict) -> list[Span]:
+    # Tempo returns top-level 'batches', while raw OTLP exports use 'resourceSpans'
+
+    batches = payload.get("batches") or payload.get("resourceSpans") or []
+    if not batches:
+        raise ValueError("No span batches found in Tempo OTLP response")
+
+    spans: list[Span] = []
+
+    # each batch groups spans emitted by a single service/resource. outer loop
+    for batch in batches:
+        resource_attrs = _extract_otlp_attributes(
+            batch.get("resource", {}).get("attributes", [])
+        )
+
+        # service identity lives inside resource.attributes['service.name']
+        service_name = str(resource_attrs.get("service.name", "unknown-service"))
+
+        # instrumentation scope (formerly instrumentationLibrarySpans). middle loop
+        scope_span_list = (
+            batch.get("scopeSpan") or batch.get("instrumentationLibrarySpans") or []
+        )
+
+        for scope_block in scope_span_list:
+            # individual spans belonging to this service and instrumentation scope. inner loop
+            for raw in scope_block.get("spans", []):
+                tags = _extract_otlp_attributes(raw.get("attributes", []))
+
+                # OTLP encodes status as {"code": "STATUS_CODE_ERROR" | 2, "message": "..."}
+                status_obj = raw.get("status", {})
+                raw_code = status_obj.get("code")
+
+                is_error = (
+                    raw_code in {"STATUS_CODE_ERROR", 2}
+                    or tags.get("error") is True
+                    or (
+                        isinstance(tags.get("http.status_code"), int)
+                        and tags["http.status_code"] >= 500
+                    )
+                )
+
+                status = "ERROR" if is_error else "OK"
+
+                if status_obj.get("message"):
+                    tags["otel.status_description"] = status_obj["message"]
+
+                # extract any exception events attached to this span
+                status = _extract_otlp_events(raw.get("events", []), tags, status)
+
+                # OTLP stores timestamps as stringified nanoseconds; convert to integer microseconds
+                start_ns = int(raw["startTimeUnixNano"])
+                end_ns = int(raw.get("endTimeUnixNano", start_ns))
+                start_us = start_ns // 1000
+                duration_us = max((end_ns - start_ns) // 1000, 0)
+
+                # Root spans omit parentSpanId or set it to an empty string
+                raw_parent = raw.get("parentSpanId", "")
+                parent_id = _normalize_otlp_id(raw_parent) if raw_parent else None
+
+                spans.append(
+                    Span(
+                        trace_id=_normalize_otlp_id(raw["traceId"]),
+                        span_id=_normalize_otlp_id(raw["spanId"]),
+                        parent_span_id=parent_id or None,
+                        service_name=service_name,
+                        operation_name=raw["name"],
+                        start=start_us,
+                        duration=duration_us,
+                        status=status,
+                        tags=tags,
+                    )
+                )
+
+    if not spans:
+        raise ValueError("Tempo trace contained zero spans")
+
+    return spans
+
+
+async def fetch_tempo_trace(trace_id: str, base_url: str) -> list[Span]:
+    url = f"{base_url}/api/traces/{trace_id.strip()}"
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(url)
+
+        if response.status_code == 404:
+            raise ValueError(f"Trace '{trace_id}' not found in Tempo")
+
+        response.raise_for_status()
+
+        return parse_tempo_trace(response.json())
+
+
+async def search_tempo_traces(
+    service: str,
+    base_url: str,
+    min_duration_ms: int = 500,
+    lookback_minutes: int = 60,
+    limit: int = 10,
+) -> list[JsonDict]:
+
+    # Tempo's /api/search endpoint expects epoch seconds (unlike Jaeger's microseconds)
+    end_sec = int(time.time())
+    start_sec = end_sec - (lookback_minutes * 60)
+
+    # build a TraceQL selector matching the target service and min duration threshold
+    traceql_query = (
+        f'{{resource.service.name = "{service}" && duration >= {min_duration_ms}ms }}'
+    )
+    url = f"{base_url}/api/search"
+    params = {"q": traceql_query, "start": start_sec, "end": end_sec, "limit": limit}
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(url, params=params)
+        response.raise_for_status()
+        payload = response.json()
+
+    summaries: list[JsonDict] = []
+
+    # Tempo's search response returns pre-aggregated trace metadata under 'traces'
+    for trace in payload.get("traces") or []:
+        trace_id = _normalize_otlp_id(trace.get("traceID", ""))
+        if not trace_id:
+            continue
+
+        summaries.append(
+            {
+                "trace_id": trace_id,
+                "root_service": trace.get("rootServiceName", service),
+                "root_operation": trace.get("rootTraceName", "unknown-operation"),
+                "duration_ms": round(float(trace.get("durationMs", 0)), 2),
+            }
+        )
+
+    return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)

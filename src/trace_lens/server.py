@@ -7,11 +7,11 @@ import sys
 
 try:
     from .analyzer import find_bottlenecks
-    from .backend import fetch_jaeger_trace, search_jaeger_traces
+    from .backend import fetch_trace, search_traces
     from .models import Span
 except ImportError:
     from trace_lens.analyzer import find_bottlenecks
-    from trace_lens.backend import fetch_jaeger_trace, search_jaeger_traces
+    from trace_lens.backend import fetch_trace, search_traces
     from trace_lens.models import Span
 
 mcp = MCPServer("TraceLens")
@@ -61,40 +61,42 @@ def analyze_trace_files(file_path: str) -> str:
 @mcp.tool()
 async def analyze_trace(trace_id: str) -> str:
     """
-    Fetches a live trace by ID from Jaeger,
-    normalize spans via parse_jaeger_trace(),
+    Fetches a live trace by ID from the configured tracing backend (Jaeger or Tempo),
     computes the critical path and exclusive self-time per span,
     and returns ranked bottlenecks.
-
-    Args:
-        trace_id: 32-character Jaeger trace ID (e.g., '1a2b3c4d...').
     """
 
     try:
-        spans = await fetch_jaeger_trace(trace_id)
+        spans = await fetch_trace(trace_id)
         return json.dumps(find_bottlenecks(spans))
     except Exception as ex:
-        print(f"[trace-lens] Error analyzing trace '{trace_id}': {ex}")
+        print(f"[trace-lens] Error analyzing trace '{trace_id}': {ex}", file=sys.stderr)
         return f"Error analyzing trace '{trace_id}': {ex}"
 
 
 @mcp.tool()
 async def search_slow_traces(
-    service: str, min_duration_ms: int = 500, limit: int = 10
+    service: str,
+    min_duration_ms: int = 500,
+    lookback_minutes: int = 60,
+    limit: int = 10,
 ) -> str:
     """
-    Searches Jaeger for recent slow traces involving a target service so you can
+    Searches Trace backend for recent slow traces involving a target service so you can
     pick a trace_id to inspect with analyze_trace.
 
     Args:
-        service: Service name in Jaeger (e.g., 'api-gateway', 'embedding-svc').
+        service: Service name in Trace backend (e.g., 'api-gateway', 'embedding-svc').
         min_duration_ms: Minimum trace duration threshold in milliseconds.
         limit: Maximum number of traces to return.
     """
 
     try:
-        traces = await search_jaeger_traces(
-            service=service, min_duration_ms=min_duration_ms, limit=limit
+        traces = await search_traces(
+            service=service,
+            min_duration_ms=min_duration_ms,
+            lookback_minutes=lookback_minutes,
+            limit=limit,
         )
         return json.dumps(traces, indent=2)
     except Exception as ex:

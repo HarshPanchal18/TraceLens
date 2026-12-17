@@ -37,9 +37,7 @@ def get_backend_url(backend: str):
     return os.getenv("JAEGER_URL", DEFAULT_JAEGER_URL).rstrip("/")
 
 
-# --------------------------------
 # Jaeger Normalization & Client
-# --------------------------------
 
 def __extract_parent_id(references: list[JsonDict]) -> str | None:
     """
@@ -229,10 +227,7 @@ def _extract_log_errors(raw_logs: list[JsonDict], tags: JsonDict, status: str) -
     return status
 
 
-# --------------------------------
 # Grafana Tempo (OTLP JSON) Normalization & Client
-# --------------------------------
-
 
 def _normalize_otlp_id(raw_id: str) -> str:
     # Tempo's HTTP API usually returns lowercase hex IDs, but standard OTLP Protobuf-JSON
@@ -444,3 +439,42 @@ async def search_tempo_traces(
         )
 
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
+
+
+# Unified Backend Dispatchers
+
+
+async def fetch_trace(trace_id: str) -> list[Span]:
+    backend = get_backend_type()
+    base_url = get_backend_url(backend)
+
+    if backend == "tempo":
+        return await fetch_tempo_trace(trace_id, base_url)
+    return await fetch_jaeger_trace(trace_id, base_url)
+
+
+async def search_traces(
+    service: str,
+    min_duration_ms: int = 500,
+    lookback_minutes: int = 60,
+    limit: int = 10,
+) -> list[JsonDict]:
+    backend = get_backend_type()
+    base_url = get_backend_url(backend)
+
+    if backend == "tempo":
+        return await search_tempo_traces(
+            service=service,
+            base_url=base_url,
+            min_duration_ms=min_duration_ms,
+            lookback_minutes=lookback_minutes,
+            limit=limit,
+        )
+
+    return await search_jaeger_traces(
+        service=service,
+        base_url=base_url,
+        min_duration_ms=min_duration_ms,
+        lookback_minutes=lookback_minutes,
+        limit=limit,
+    )

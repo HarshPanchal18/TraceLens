@@ -247,23 +247,24 @@ def _normalize_otlp_id(raw_id: str) -> str:
 
 
 def _unwrap_otlp_value(value_obj: JsonDict) -> Any:
-    # OTLP wraps every attribute value in a single-key type envelope (e.g. {"intValue": "200"})
+    # Support both standard OTLP camelCase ('stringValue') and Tempo snake_case ('string_value')
 
-    if "stringValue" in value_obj:
-        return value_obj["stringValue"]
-
-    if "intValue" in value_obj:
-        return int(value_obj["intValue"])
-
-    if "floatValue" in value_obj:
-        return float(value_obj["floatValue"])
-
-    if "boolValue" in value_obj:
-        return bool(value_obj["boolValue"])
-
-    if "arrayValue" in value_obj:
-        values = value_obj["arrayValue"].get("values", "")
-        return [_unwrap_otlp_value(v) for v in values]
+    for key in ("stringValue", "string_value"):
+        if key in value_obj:
+            return value_obj[key]
+    for key in ("intValue", "int_value"):
+        if key in value_obj:
+            return int(value_obj[key])
+    for key in ("doubleValue", "double_value"):
+        if key in value_obj:
+            return float(value_obj[key])
+    for key in ("boolValue", "bool_value"):
+        if key in value_obj:
+            return bool(value_obj[key])
+    for key in ("arrayValue", "array_value"):
+        if key in value_obj:
+            values = value_obj[key].get("values", [])
+            return [_unwrap_otlp_value(v) for v in values]
 
     return str(value_obj)
 
@@ -279,7 +280,7 @@ def _extract_otlp_attributes(raw_attrs: list[JsonDict]) -> JsonDict:
         if not key or not isinstance(value, dict):
             continue
 
-        attrs[key] = value
+        attrs[key] = _unwrap_otlp_value(value)
 
     return attrs
 
@@ -305,9 +306,17 @@ def _extract_otlp_events(
 
 
 def parse_tempo_trace(payload: JsonDict) -> list[Span]:
-    # Tempo returns top-level 'batches', while raw OTLP exports use 'resourceSpans'
+    # Tempo v1 returns top-level 'batches', while raw OTLP exports use 'resourceSpans', and Tempo v2 wraps under 'trace'
 
-    batches = payload.get("batches") or payload.get("resourceSpans") or []
+    trace = payload.get("trace")
+    root = trace if isinstance(trace, dict) else payload
+
+    batches = (
+        root.get("batches")
+        or root.get("resourceSpans")
+        or root.get("resource_spans")
+        or []
+    )
     if not batches:
         raise ValueError("No span batches found in Tempo OTLP response")
 
@@ -324,7 +333,11 @@ def parse_tempo_trace(payload: JsonDict) -> list[Span]:
 
         # instrumentation scope (formerly instrumentationLibrarySpans). middle loop
         scope_span_list = (
-            batch.get("scopeSpan") or batch.get("instrumentationLibrarySpans") or []
+            batch.get("scopeSpans")
+            or batch.get("scope_spans")
+            or batch.get("instrumentation_library_spans")
+            or batch.get("instrumentationLibrarySpans")
+            or []
         )
 
         for scope_block in scope_span_list:
@@ -354,19 +367,28 @@ def parse_tempo_trace(payload: JsonDict) -> list[Span]:
                 status = _extract_otlp_events(raw.get("events", []), tags, status)
 
                 # OTLP stores timestamps as stringified nanoseconds; convert to integer microseconds
-                start_ns = int(raw["startTimeUnixNano"])
-                end_ns = int(raw.get("endTimeUnixNano", start_ns))
+                start_ns = int(
+                    raw["startTimeUnixNano"] or raw.get("start_time_unix_nano") or 0
+                )
+                end_ns = int(
+                    raw.get("endTimeUnixNano")
+                    or raw.get("end_time_unix_nano")
+                    or start_ns
+                )
                 start_us = start_ns // 1000
                 duration_us = max((end_ns - start_ns) // 1000, 0)
 
                 # Root spans omit parentSpanId or set it to an empty string
-                raw_parent = raw.get("parentSpanId", "")
+                raw_parent = raw.get("parentSpanId") or raw.get("parent_span_id") or ""
                 parent_id = _normalize_otlp_id(raw_parent) if raw_parent else None
+
+                raw_trace_id = raw["traceId"] or raw["trace_id"] or ""
+                raw_span_id = raw["spanId"] or raw["span_id"] or ""
 
                 spans.append(
                     Span(
-                        trace_id=_normalize_otlp_id(raw["traceId"]),
-                        span_id=_normalize_otlp_id(raw["spanId"]),
+                        trace_id=_normalize_otlp_id(raw_trace_id),
+                        span_id=_normalize_otlp_id(raw_span_id),
                         parent_span_id=parent_id or None,
                         service_name=service_name,
                         operation_name=raw["name"],
@@ -378,7 +400,10 @@ def parse_tempo_trace(payload: JsonDict) -> list[Span]:
                 )
 
     if not spans:
-        raise ValueError("Tempo trace contained zero spans")
+        sample_keys = list(batches[0].keys()) if batches else []
+        raise ValueError(
+            f"Tempo trace contained zero spans (batch keys: {sample_keys})."
+        )
 
     return spans
 

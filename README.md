@@ -4,30 +4,74 @@ Distributed trace DAG analyzer and bottleneck extractor MCP server
 
 ## Configuration & Local Verification
 
-1. Run Jaeger All-in-OneExpose port 16686 for the Web UI / Query API and port `4318` for OTLP HTTP ingestion:
+### Port Allocation Matrix
+
+Assign standard OTLP ports (4317/4318) to Jaeger and 14317/14318 to Tempo so both containers run side-by-side without port collisions:
+
+| Backend| UI / Query API Port| OTLP HTTP Ingest| OTLP gRPC Ingest| TRACE_BACKEND| TRACE_BACKEND_URL|
+| ---| --- | --- | --- | --- | --- |
+| Jaeger | 16686 | 4318 | 4317 | jaeger | http://<HOST_IP>:16686 |
+| Tempo | 3200 | 14318 | 14317 | tempo | http://<HOST_IP>:3200 |
+
+1. Start Both Tracing Backends
+
+    Clean up any unmapped containers and start both with explicit host port bindings:
 
     ```bash
-    docker run -d --name jaeger \
-    -p 16686:16686 \
-    -p 4317:4317 \
-    -p 4318:4318 \
-    jaegertracing/all-in-one:latest
+    # start Jaeger All-in-One (UI/Query: 16686, OTLP HTTP: 4318)
+    make run-jaeger
+
+    # start Tempo (Query: 3200, OTLP HTTP: 14318)
+    make run-tempo
     ```
 
-2. Emit a Multi-Service Test TraceUse emit_trace.py (configured with OTLP_ENDPOINT = "http://<jaeger-host>:4318/v1/traces") to generate a 4-service trace (api-gateway $\rightarrow$ parallel feature-store + embedding-svc $\rightarrow$ nested vector-db):
+    Verify both containers are listening:
 
     ```bash
-    uv run --with opentelemetry-sdk --with opentelemetry-exporter-otlp-proto-http python emit_trace.py
+    curl -s "http://${HOST_IP}:16686/api/services" && echo ""
+    curl -s "http://${HOST_IP}:3200/ready" && echo ""
     ```
 
-3. Launch TraceLens with MCP Inspector
-    Set JAEGER_URL to the Query API endpoint (:16686) before starting the server:
+2. Emit Traces Without Editing Code
 
-    ```bash
-    JAEGER_URL="http://localhost:16686" uv run --with "mcp[cli]" mcp dev trace_lens.server:mcp
+    Update `OTLP_ENDPOINT` in emit_trace.py once to read from the environment:
+
+    ```Python
+    import os
+    OTLP_ENDPOINT = os.getenv("OTLP_ENDPOINT", "<http://localhost:4318/v1/traces>")
     ```
 
-Call `search_slow_traces` with `{"service": "api-gateway", "min_duration_ms": 500}` to retrieve the active `trace_id`, then pass that trace_id to analyze_trace to verify the critical path (api-gateway $\rightarrow$ embedding-svc $\rightarrow$ vector-db) and confirm `feature-store` reports **"on_critical_path": false**.
+    Switch ingestion targets via a single environment variable:
+
+    - Send trace to Jaeger (:4318):
+
+    ```Bash
+    OTLP_ENDPOINT="http://${HOST_IP}:4318/v1/traces" \
+      uv run --with opentelemetry-sdk --with opentelemetry-exporter-otlp-proto-http python emit_trace.py
+    ```
+
+    - Send trace to Tempo (:14318):
+
+    ```Bash
+    OTLP_ENDPOINT="http://${HOST_IP}:14318/v1/traces" \
+      uv run --with opentelemetry-sdk --with opentelemetry-exporter-otlp-proto-http python emit_trace.py
+    ```
+
+    - Launch TraceLens Against Either Backend
+
+      - Query Jaeger (:16686):
+
+      ```Bash
+      TRACE_BACKEND=jaeger TRACE_BACKEND_URL="http://${HOST_IP}:16686" \
+        uv run --with "mcp[cli]" mcp dev trace_lens.server:mcp
+      ```
+
+      - Query Tempo (:3200):
+
+      ```Bash
+      TRACE_BACKEND=tempo TRACE_BACKEND_URL="http://${HOST_IP}:3200" \
+        uv run --with "mcp[cli]" mcp dev trace_lens.server:mcp
+      ```
 
 ## Project Evaluotions over time
 
@@ -155,9 +199,11 @@ we can filter candidate children to `c.end <= current.end + clock_skew_tolerance
 
 Install requirements:
 
-  ```bash
+  ``````bash
   curl -LsSf https://astral.sh/uv/install.sh | sh  # install uv
   uv init --package # only for a new project
+```
+
   uv add opentelemetry-sdk
   uv add opentelemetry-exporter-otlp-proto-http
   uv sync

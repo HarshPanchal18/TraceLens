@@ -11,8 +11,8 @@ except ImportError:
 
 type JsonDict = dict[str, Any]
 
-DEFAULT_JAEGER_URL = "http://172.18.106.160:16686"
-DEFAULT_TEMPO_URL = "http://172.18.106.160:3200"
+DEFAULT_JAEGER_URL = "http://127.0.0.1:16686"
+DEFAULT_TEMPO_URL = "http://127.0.0.1:3200"
 
 
 def get_backend_type() -> str:

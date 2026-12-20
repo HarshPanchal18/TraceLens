@@ -8,8 +8,8 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
-OLTP_ENDPOINT = "http://172.18.106.160:14318/v1/traces"
-# OLTP_ENDPOINT = "http://172.18.106.160:3200/v1/traces"
+OLTP_ENDPOINT = "http://127.0.0.1:14318/v1/traces"
+# OLTP_ENDPOINT = "http://127.0.0.1:3200/v1/traces"
 providers: list[TracerProvider] = []
 logging.basicConfig(level=logging.WARNING)
 

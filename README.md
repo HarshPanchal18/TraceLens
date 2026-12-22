@@ -1,4 +1,4 @@
-<!-- mcp-name: io.github.HarshPanchal18/trace-lens-mcp -->
+<!-- mcp-name: io.github.HarshPanchal18/TraceLens -->
 # TraceLens MCP
 
 Distributed trace DAG analyzer and critical-path bottleneck extractor for Jaeger and Grafana Tempo.
@@ -162,14 +162,14 @@ Verify locally that `uvx --from . trace-lens-mcp` starts cleanly before publishi
 
 ### Step 2: Build and Publish the Package to PyPI
 
-Create an API token on pypi.org under Account Settings → API tokens.Build the wheel/sdist and upload with uv:
+Create an API token on `pypi.org` under Account Settings → API tokens.Build the wheel/sdist and upload with uv:
 
 ```Bash
 uv build
 UV_PUBLISH_TOKEN="pypi-..." uv publish
 ```
 
-Verification: Confirm [https://pypi.org/project/trace-lens-mcp/](https://pypi.org/project/trace-lens-mcp/) loads and uvx trace-lens-mcp resolves cleanly from any directory.
+Verification: Confirm [https://pypi.org/project/trace-lens-mcp/](https://pypi.org/project/trace-lens-mcp/) loads and `uvx trace-lens-mcp` resolves cleanly from any directory.
 
 ### Step 3: Install mcp-publisher and Create server.json
 
@@ -181,7 +181,7 @@ Verification: Confirm [https://pypi.org/project/trace-lens-mcp/](https://pypi.or
 
     Verification: Run `mcp-publisher --help` to confirm the CLI is on your PATH.
 
-2. Create server.json in your repository root (note that description must be 100 characters or fewer to pass schema validation, and name must use your io.github.<github-username>/... namespace):
+2. Create `server.json` in your repository root (note that description must be 100 characters or fewer to pass schema validation, and name must use your io.github.<github-username>/... namespace):
 
 ```JSON
 {
@@ -225,7 +225,9 @@ Verification: Confirm [https://pypi.org/project/trace-lens-mcp/](https://pypi.or
 1. Validate `server.json` against the schema:
 
     ```Bash
-    mcp-publisher validate
+    $ mcp-publisher validate
+    Validating against https://registry.modelcontextprotocol.io...
+    ✅ server.json is valid
     ```
 
 2. Authenticate via GitHub (proves ownership of the io.github.HarshPanchal18/* namespace):
@@ -244,7 +246,7 @@ Verification: Query [https://registry.modelcontextprotocol.io/v0/servers?search=
 
 ### Step 5: Configure Anywhere Once Published
 
-Once on PyPI and the MCP Registry, neither you nor anyone else needs to clone the repository—any machine with uv installed can run it globally in mcp.json:
+Once on PyPI and the MCP Registry, neither you nor anyone else needs to clone the repository. Any machine with `uv` installed can run it globally in `mcp.json`:
 
 ```json
 {

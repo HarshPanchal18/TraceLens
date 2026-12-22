@@ -65,5 +65,5 @@ start-tempo:
 	docker start tempo
 
 health:
-	curl -s "http://${localhost}:16686/api/services" && echo ""
-    curl -s "http://${localhost}:3200/ready" && echo ""
+	curl -s "http://127.0.0.1:16686/api/services" && echo ""
+    curl -s "http://127.0.0.1:3200/ready" && echo ""

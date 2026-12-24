@@ -120,7 +120,7 @@ TraceLens is published as the PyPI package `trace-lens-mcp` and listed in the
     make publish   # or: uv build && UV_PUBLISH_TOKEN="pypi-..." uv publish
     ```
 
-    The GitHub release workflow (`.github/workflows/publish.yaml`) also publishes to PyPI when a release is created.
+    Pushing a version tag matching `pyproject.toml` (e.g. `v0.5.0`) runs `.github/workflows/publish.yaml`, which builds the package and publishes it to **PyPI** using trusted publishing.
 
 3. Publish the registry entry:
 

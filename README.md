@@ -3,6 +3,10 @@
 
 Distributed trace DAG analyzer and critical-path bottleneck extractor for Jaeger and Grafana Tempo.
 
+**TraceLens** @[mcprush.com](https://mcprush.com/harshpanchal18/tracelens-mcp)
+
+[![Tracelens MCP server](https://mcprush.com/badge/tracelens-mcp/card.svg)](https://mcprush.com/to/tracelens-mcp?ref=badge)
+
 ## MCP Server Setup with local build
 
 ```json
@@ -171,7 +175,7 @@ UV_PUBLISH_TOKEN="pypi-..." uv publish
 
 Verification: Confirm [https://pypi.org/project/trace-lens-mcp/](https://pypi.org/project/trace-lens-mcp/) loads and `uvx trace-lens-mcp` resolves cleanly from any directory.
 
-### Step 3: Install mcp-publisher and Create server.json
+### Step 3: Install `mcp-publisher` and Create `server.json`
 
 1. Install the official registry CLI:
 

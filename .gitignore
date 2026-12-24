@@ -1,4 +1,6 @@
 *.lock
 *__pycache__*
 *.venv*
-*server.json
+server.json
+*token*
+*cred*

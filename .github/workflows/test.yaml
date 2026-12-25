@@ -23,5 +23,8 @@ jobs:
       - name: Sync dependencies (including dev group)
         run: uv sync --group dev
 
+      - name: Run ruff lint + format check
+        run: uv run ruff check . && uv run ruff format --check
+
       - name: Run pytest
         run: uv run pytest

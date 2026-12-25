@@ -1,9 +1,11 @@
-from mcp.server.mcpserver import MCPServer
-from trace_lens.models import Span
-from trace_lens.analyzer import find_bottlenecks
-from pathlib import Path
 import json
 import sys
+from pathlib import Path
+
+from mcp.server.mcpserver import MCPServer
+
+from trace_lens.analyzer import find_bottlenecks
+from trace_lens.models import Span
 
 try:
     from .analyzer import find_bottlenecks

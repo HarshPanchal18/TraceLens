@@ -1,11 +1,11 @@
 """Unit tests for the bottleneck analyzer (src/trace_lens/analyzer.py)."""
 
-from trace_lens.analyzer import (
-    find_bottlenecks,
-    extract_critical_path,
-    _merged_children_duration,
-)
 from tests.conftest import make_span
+from trace_lens.analyzer import (
+    _merged_children_duration,
+    extract_critical_path,
+    find_bottlenecks,
+)
 
 
 def test_empty_span_list_returns_empty_result():

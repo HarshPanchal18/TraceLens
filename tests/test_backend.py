@@ -9,12 +9,11 @@ from typing import Any
 import pytest
 
 from trace_lens.backend import (
-    parse_jaeger_trace,
-    parse_tempo_trace,
     get_backend_type,
     get_backend_url,
+    parse_jaeger_trace,
+    parse_tempo_trace,
 )
-
 
 # ---------------------------------------------------------------------------
 # Jaeger parsing

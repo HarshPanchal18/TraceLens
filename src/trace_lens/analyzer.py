@@ -1,5 +1,6 @@
-from .models import Span
 from collections import defaultdict
+
+from .models import Span
 
 
 def _merged_children_duration(children: list[Span]) -> int:

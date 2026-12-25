@@ -1,15 +1,14 @@
+import base64
 import os
 import time
-import httpx
-import base64
 from typing import Any
+
+import httpx
 
 try:
     from .models import Span
 except ImportError:
     from trace_lens.models import Span
-
-type JsonDict = dict[str, Any]
 
 DEFAULT_JAEGER_URL = "http://127.0.0.1:16686"
 DEFAULT_TEMPO_URL = "http://127.0.0.1:3200"
@@ -39,7 +38,8 @@ def get_backend_url(backend: str):
 
 # Jaeger Normalization & Client
 
-def __extract_parent_id(references: list[JsonDict]) -> str | None:
+
+def __extract_parent_id(references: list[dict[str, Any]]) -> str | None:
     """
     Jaeger stores parent-child links inside a list of reference dicts rather than a direct parent key.
     This method finds the CHILD_OF parent spanID from Jaeger's references list.
@@ -82,7 +82,7 @@ def __extract_tags(raw_tags: list[dict[str, Any]]) -> tuple[dict[str, Any], str]
     return tags, status
 
 
-def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
+def parse_jaeger_trace(payload: dict[str, Any]) -> list[Span]:
     """Normalizes a Jaeger /api/traces/{trace_id} response into Span objects."""
 
     traces = payload.get("data") or []
@@ -92,8 +92,8 @@ def parse_jaeger_trace(payload: JsonDict) -> list[Span]:
     trace_obj = traces[0]
 
     # Service metadata is normalized into a separate process map (e.g. {"p1": {"serviceName": "..."}})
-    processes: dict[str, JsonDict] = trace_obj.get("processes", {})
-    raw_spans: list[JsonDict] = trace_obj.get("spans", [])
+    processes: dict[str, dict[str, Any]] = trace_obj.get("processes", {})
+    raw_spans: list[dict[str, Any]] = trace_obj.get("spans", [])
 
     spans: list[Span] = []
 
@@ -148,7 +148,7 @@ async def search_jaeger_traces(
     min_duration_ms: int = 500,
     lookback_minutes: int = 60,
     limit: int = 10,
-) -> list[JsonDict]:
+) -> list[dict[str, Any]]:
     """Queries Jaeger for slow traces matching a service and returns compact summaries."""
 
     # Jaeger's /api/traces endpoint expects start/end bounds in epoch microseconds
@@ -169,7 +169,7 @@ async def search_jaeger_traces(
         response.raise_for_status()
         payload = response.json()
 
-    summaries: list[JsonDict] = []
+    summaries: list[dict[str, Any]] = []
 
     # Each item in payload["data"] is a full trace object containing its own spans and processes map
     for trace_obj in payload.get("data") or []:
@@ -205,7 +205,9 @@ async def search_jaeger_traces(
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
 
 
-def _extract_log_errors(raw_logs: list[JsonDict], tags: JsonDict, status: str) -> str:
+def _extract_log_errors(
+    raw_logs: list[dict[str, Any]], tags: dict[str, Any], status: str
+) -> str:
     # OpenTelemetry stores span.record_exception() payloads inside Jaeger's 'logs' array
 
     for entry in raw_logs:
@@ -246,7 +248,7 @@ def _normalize_otlp_id(raw_id: str) -> str:
         return base64.b64decode(cleaned).hex()
 
 
-def _unwrap_otlp_value(value_obj: JsonDict) -> Any:
+def _unwrap_otlp_value(value_obj: dict[str, Any]) -> Any:
     # Support both standard OTLP camelCase ('stringValue') and Tempo snake_case ('string_value')
 
     for key in ("stringValue", "string_value"):
@@ -269,8 +271,8 @@ def _unwrap_otlp_value(value_obj: JsonDict) -> Any:
     return str(value_obj)
 
 
-def _extract_otlp_attributes(raw_attrs: list[JsonDict]) -> JsonDict:
-    attrs: JsonDict = {}
+def _extract_otlp_attributes(raw_attrs: list[dict[str, Any]]) -> dict[str, Any]:
+    attrs: dict[str, Any] = {}
 
     for item in raw_attrs:
         key = item.get("key")
@@ -286,7 +288,7 @@ def _extract_otlp_attributes(raw_attrs: list[JsonDict]) -> JsonDict:
 
 
 def _extract_otlp_events(
-    raw_events: list[JsonDict], tags: JsonDict, status: str
+    raw_events: list[dict[str, Any]], tags: dict[str, Any], status: str
 ) -> str:
     # OTLP records span.record_exception() calls inside the span's 'events' list
 
@@ -305,7 +307,7 @@ def _extract_otlp_events(
     return status
 
 
-def parse_tempo_trace(payload: JsonDict) -> list[Span]:
+def parse_tempo_trace(payload: dict[str, Any]) -> list[Span]:
     # Tempo v1 returns top-level 'batches', while raw OTLP exports use 'resourceSpans', and Tempo v2 wraps under 'trace'
 
     trace = payload.get("trace")
@@ -428,7 +430,7 @@ async def search_tempo_traces(
     min_duration_ms: int = 500,
     lookback_minutes: int = 60,
     limit: int = 10,
-) -> list[JsonDict]:
+) -> list[dict[str, Any]]:
 
     # Tempo's /api/search endpoint expects epoch seconds (unlike Jaeger's microseconds)
     end_sec = int(time.time())
@@ -446,7 +448,7 @@ async def search_tempo_traces(
         response.raise_for_status()
         payload = response.json()
 
-    summaries: list[JsonDict] = []
+    summaries: list[dict[str, Any]] = []
 
     # Tempo's search response returns pre-aggregated trace metadata under 'traces'
     for trace in payload.get("traces") or []:
@@ -483,7 +485,7 @@ async def search_traces(
     min_duration_ms: int = 500,
     lookback_minutes: int = 60,
     limit: int = 10,
-) -> list[JsonDict]:
+) -> list[dict[str, Any]]:
     backend = get_backend_type()
     base_url = get_backend_url(backend)
 

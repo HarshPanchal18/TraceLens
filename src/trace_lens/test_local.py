@@ -1,6 +1,7 @@
 import json
-from trace_lens.models import Span
+
 from trace_lens.analyzer import find_bottlenecks
+from trace_lens.models import Span
 
 spans = [
     Span(

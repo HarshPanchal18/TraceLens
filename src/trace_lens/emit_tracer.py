@@ -1,8 +1,8 @@
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+
 from opentelemetry import context, trace
-from opentelemetry.sdk.resources import Resource
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider

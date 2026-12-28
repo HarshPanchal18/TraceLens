@@ -44,9 +44,7 @@ JAEGER_TRACE: dict[str, Any] = {
                     "operationName": "redis.get",
                     "processID": "p2",
                     "parentSpanID": "span-root",
-                    "references": [
-                        {"refType": "CHILD_OF", "spanID": "span-root"}
-                    ],
+                    "references": [{"refType": "CHILD_OF", "spanID": "span-root"}],
                     "startTime": 1_050_000,
                     "duration": 200_000,
                     "tags": [{"key": "db.system", "type": "string", "value": "redis"}],
@@ -144,7 +142,10 @@ TEMPO_TRACE: dict[str, Any] = {
                             "endTimeUnixNano": "1500000000",
                             "status": {"code": "STATUS_CODE_OK"},
                             "attributes": [
-                                {"key": "http.route", "value": {"stringValue": "/items"}}
+                                {
+                                    "key": "http.route",
+                                    "value": {"stringValue": "/items"},
+                                }
                             ],
                         }
                     ]
@@ -200,6 +201,7 @@ def test_parse_tempo_trace_no_batches_raises():
 # ---------------------------------------------------------------------------
 # Backend configuration from environment
 # ---------------------------------------------------------------------------
+
 
 def test_get_backend_type_defaults_to_jaeger(monkeypatch):
     monkeypatch.delenv("TRACE_BACKEND", raising=False)

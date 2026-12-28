@@ -39,7 +39,6 @@ class Span:  # the raw telemetry unit
 
 @dataclass
 class SpanMetrics:  # computed-analysis-wrapper, once a Span is finished with DAG and interval math, this wraps that Span inside SpanMetrics so the raw telemetry stays untouched along side its calculated scores
-
     # A ref back to the original Span object so we still have access to its properties when formatting the final report
     span: Span
 

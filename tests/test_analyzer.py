@@ -46,7 +46,7 @@ def test_bottlenecks_ranked_by_self_time_descending(linear_trace):
 
 def test_merged_children_duration_no_overlap():
     children = [
-        make_span("c1", start=0, duration=100_000),      # 0-100 ms
+        make_span("c1", start=0, duration=100_000),  # 0-100 ms
         make_span("c2", start=200_000, duration=100_000),  # 200-300 ms
     ]
     assert _merged_children_duration(children) == 200_000
@@ -54,7 +54,7 @@ def test_merged_children_duration_no_overlap():
 
 def test_merged_children_duration_with_overlap():
     children = [
-        make_span("c1", start=0, duration=200_000),      # 0-200 ms
+        make_span("c1", start=0, duration=200_000),  # 0-200 ms
         make_span("c2", start=100_000, duration=200_000),  # 100-300 ms (overlaps c1)
     ]
     # Union of intervals is 0-300 ms
@@ -90,7 +90,11 @@ def test_error_status_and_diagnostic_tags_preserved():
         make_span(
             "root",
             status="ERROR",
-            tags={"http.status_code": 500, "http.method": "POST", "db.system": "postgres"},
+            tags={
+                "http.status_code": 500,
+                "http.method": "POST",
+                "db.system": "postgres",
+            },
         )
     ]
     result = find_bottlenecks(spans)
@@ -106,7 +110,11 @@ def test_non_diagnostic_tags_are_filtered():
     spans = [
         make_span(
             "root",
-            tags={"http.status_code": 200, "otel.library.name": "opentelemetry", "foo": "bar"},
+            tags={
+                "http.status_code": 200,
+                "otel.library.name": "opentelemetry",
+                "foo": "bar",
+            },
         )
     ]
     result = find_bottlenecks(spans)

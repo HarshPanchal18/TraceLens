@@ -173,7 +173,6 @@ async def search_jaeger_traces(
 
     # Each item in payload["data"] is a full trace object containing its own spans and processes map
     for trace_obj in payload.get("data") or []:
-
         # Wrap the single trace_obj in {"data": [...]} to reuse parse_jaeger_trace normalization
         spans = parse_jaeger_trace({"data": [trace_obj]})
         if not spans:
@@ -187,19 +186,17 @@ async def search_jaeger_traces(
         # Pick the longest root span as the trace entry point else fall back to spans[0]
         root = max(roots, key=lambda s: s.duration) if roots else spans[0]
 
-        summaries.append(
-            {
-                "trace_id": root.trace_id,
-                "root_service": root.service_name,
-                "root_operation": root.operation_name,
-                "duration_ms": round(root.duration / 1000, 2),
-                "span_count": len(spans),
-                "services": sorted(
-                    {s.service_name for s in spans}
-                ),  # Deduplicate service names across all spans in the trace for quick overview
-                "has_errors": any(s.status == "ERROR" for s in spans),
-            }
-        )
+        summaries.append({
+            "trace_id": root.trace_id,
+            "root_service": root.service_name,
+            "root_operation": root.operation_name,
+            "duration_ms": round(root.duration / 1000, 2),
+            "span_count": len(spans),
+            "services": sorted({
+                s.service_name for s in spans
+            }),  # Deduplicate service names across all spans in the trace for quick overview
+            "has_errors": any(s.status == "ERROR" for s in spans),
+        })
 
     # Sort slowest traces first regardless of Jaeger's internal return order
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
@@ -230,6 +227,7 @@ def _extract_log_errors(
 
 
 # Grafana Tempo (OTLP JSON) Normalization & Client
+
 
 def _normalize_otlp_id(raw_id: str) -> str:
     # Tempo's HTTP API usually returns lowercase hex IDs, but standard OTLP Protobuf-JSON
@@ -456,14 +454,12 @@ async def search_tempo_traces(
         if not trace_id:
             continue
 
-        summaries.append(
-            {
-                "trace_id": trace_id,
-                "root_service": trace.get("rootServiceName", service),
-                "root_operation": trace.get("rootTraceName", "unknown-operation"),
-                "duration_ms": round(float(trace.get("durationMs", 0)), 2),
-            }
-        )
+        summaries.append({
+            "trace_id": trace_id,
+            "root_service": trace.get("rootServiceName", service),
+            "root_operation": trace.get("rootTraceName", "unknown-operation"),
+            "duration_ms": round(float(trace.get("durationMs", 0)), 2),
+        })
 
     return sorted(summaries, key=lambda t: t["duration_ms"], reverse=True)
 

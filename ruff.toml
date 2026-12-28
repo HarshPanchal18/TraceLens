@@ -2,6 +2,7 @@
 select = ["E", "F", "I", "B", "C4", "UP"]
 extend-select = ["RUF100"]
 ignore = ["E501"]
+exclude = ["*.md"]
 
 [lint.isort]
 known-first-party = ["trace_lens"]
@@ -9,3 +10,4 @@ known-first-party = ["trace_lens"]
 [format]
 preview = true
 docstring-code-format = true
+exclude = ["*.md"]

@@ -58,7 +58,7 @@ Or run from a local checkout:
 
 | Variable | Required | Description |
 |---|---|---|
-| `TRACE_BACKEND` | No | `jaeger` (default) or `tempo` |
+| `TRACE_BACKEND` | No | `auto` (default), `jaeger`, or `tempo`. When `auto`, the backend is detected from `TRACE_BACKEND_URL`. |
 | `TRACE_BACKEND_URL` | Yes | Base URL of the Jaeger or Tempo Query API |
 
 Default ports when running both backends side by side:

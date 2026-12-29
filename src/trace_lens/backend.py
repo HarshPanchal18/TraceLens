@@ -14,15 +14,71 @@ DEFAULT_JAEGER_URL = "http://127.0.0.1:16686"
 DEFAULT_TEMPO_URL = "http://127.0.0.1:3200"
 
 
+# Backend auto-detection cache (avoids re-probing on every call)
+_detected_backend: str | None = None
+
+
+def reset_backend_cache() -> None:
+    """Clear the auto-detection cache. Used by tests."""
+    global _detected_backend
+    _detected_backend = None
+
+
+def detect_backend_type(base_url: str) -> str:
+    """
+    Probe the backend URL to detect whether it is Jaeger or Tempo.
+
+    Jaeger exposes GET /api/services returning {"data": [...]}
+    Tempo exposes GET /ready returning 200 OK
+    """
+    global _detected_backend
+    if _detected_backend is not None:
+        return _detected_backend
+
+    base_url = base_url.rstrip("/")
+
+    # Probe Jaeger
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(f"{base_url}/api/services")
+            if response.status_code == 200:
+                payload = response.json()
+                if isinstance(payload, dict) and "data" in payload:
+                    _detected_backend = "jaeger"
+                    return "jaeger"
+    except Exception:
+        pass
+
+    # Probe Tempo
+    try:
+        with httpx.Client(timeout=5.0) as client:
+            response = client.get(f"{base_url}/ready")
+            if response.status_code == 200:
+                _detected_backend = "tempo"
+                return "tempo"
+    except Exception:
+        pass
+
+    # Fallback to Jaeger
+    _detected_backend = "jaeger"
+    return "jaeger"
+
+
 def get_backend_type() -> str:
-    backend = os.getenv("TRACE_BACKEND", "jaeger").strip().lower()
+    backend = os.getenv(key="TRACE_BACKEND", default="auto").strip().lower()
 
-    if backend not in {"jaeger", "tempo"}:
-        raise ValueError(
-            f"Unsupported TRACE_BACKEND '{backend}'. Expected 'jaeger' or 'tempo'."
-        )
+    if backend in {"jaeger", "tempo"}:
+        return backend
 
-    return backend
+    if backend == "auto":
+        base_url = os.getenv("TRACE_BACKEND_URL")
+        if not base_url:
+            return "jaeger"
+        return detect_backend_type(base_url)
+
+    raise ValueError(
+        f"Unsupported TRACE_BACKEND '{backend}'. Expected 'jaeger', 'tempo', or 'auto'."
+    )
 
 
 def get_backend_url(backend: str):

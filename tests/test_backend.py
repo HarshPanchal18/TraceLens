@@ -6,9 +6,11 @@ running Jaeger/Tempo instance is required.
 
 from typing import Any
 
+import httpx
 import pytest
 
 from trace_lens.backend import (
+    detect_backend_type,
     get_backend_type,
     get_backend_url,
     parse_jaeger_trace,
@@ -203,8 +205,9 @@ def test_parse_tempo_trace_no_batches_raises():
 # ---------------------------------------------------------------------------
 
 
-def test_get_backend_type_defaults_to_jaeger(monkeypatch):
+def test_get_backend_type_defaults_to_auto(monkeypatch):
     monkeypatch.delenv("TRACE_BACKEND", raising=False)
+    monkeypatch.delenv("TRACE_BACKEND_URL", raising=False)
     assert get_backend_type() == "jaeger"
 
 
@@ -231,3 +234,200 @@ def test_get_backend_url_defaults(monkeypatch):
     monkeypatch.delenv("TEMPO_URL", raising=False)
     assert get_backend_url("jaeger") == "http://127.0.0.1:16686"
     assert get_backend_url("tempo") == "http://127.0.0.1:3200"
+
+
+# ---------------------------------------------------------------------------
+# Backend auto-detection
+# ---------------------------------------------------------------------------
+
+
+def jaeger_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/services":
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def tempo_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/ready":
+            return httpx.Response(200)
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def unknown_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def test_detect_backend_type_jaeger(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://jaeger.intranet:16686")
+
+    original_client = httpx.Client
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = jaeger_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    backend = detect_backend_type("http://jaeger.intranet:16686")
+    assert backend == "jaeger"
+
+
+def test_detect_backend_type_tempo(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://tempo.intranet:3200")
+
+    original_client = httpx.Client
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = tempo_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    backend = detect_backend_type("http://tempo.intranet:3200")
+    assert backend == "tempo"
+
+
+def test_detect_backend_type_falls_back_to_jaeger(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://unknown.intranet:9999")
+
+    original_client = httpx.Client
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = unknown_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    backend = detect_backend_type("http://unknown.intranet:9999")
+    assert backend == "jaeger"
+
+
+def test_get_backend_type_auto_detects_jaeger(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND", "auto")
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://jaeger.intranet:16686")
+
+    original_client = httpx.Client
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = jaeger_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    assert get_backend_type() == "jaeger"
+
+
+def test_get_backend_type_auto_detects_tempo(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND", "auto")
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://tempo.intranet:3200")
+
+    original_client = httpx.Client
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = tempo_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    assert get_backend_type() == "tempo"
+
+
+def test_get_backend_type_auto_no_url_defaults_jaeger(monkeypatch):
+    monkeypatch.setenv("TRACE_BACKEND", "auto")
+    monkeypatch.delenv("TRACE_BACKEND_URL", raising=False)
+    assert get_backend_type() == "jaeger"
+
+
+def test_detect_backend_type_cached(monkeypatch):
+    """Second call should not re-probe (cache hit)."""
+    monkeypatch.setenv("TRACE_BACKEND_URL", "http://jaeger.intranet:16686")
+
+    original_client = httpx.Client
+    call_count = 0
+
+    class PatchedClient:
+        def __init__(self, *args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            kwargs["transport"] = jaeger_transport()
+            self._inner = original_client(*args, **kwargs)
+
+        def __enter__(self):
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args):
+            return self._inner.__exit__(*args)
+
+        def get(self, *args, **kwargs):
+            return self._inner.get(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", PatchedClient)
+
+    detect_backend_type("http://jaeger.intranet:16686")
+    detect_backend_type("http://jaeger.intranet:16686")
+    assert call_count == 1

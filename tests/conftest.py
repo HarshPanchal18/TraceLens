@@ -2,6 +2,7 @@
 
 import pytest
 
+from trace_lens.backend import reset_backend_cache
 from trace_lens.models import Span
 
 
@@ -54,3 +55,9 @@ def branched_trace():
         make_span("child_a", parent_span_id="root", start=100_000, duration=400_000),
         make_span("child_b", parent_span_id="root", start=200_000, duration=900_000),
     ]
+
+
+@pytest.fixture(autouse=True)
+def _reset_backend_cache():
+    """Auto-reset backend detection cache before every test."""
+    reset_backend_cache()

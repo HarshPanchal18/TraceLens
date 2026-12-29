@@ -1,6 +1,6 @@
 [project]
 name = "trace-lens-mcp"
-version = "0.6.0"
+version = "0.7.0"
 description = "Distributed trace DAG analyzer and bottleneck extractor for Jaeger and Tempo"
 readme = "README.md"
 license = {text = "MIT"}

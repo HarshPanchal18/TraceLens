@@ -15,7 +15,10 @@ sync-linux:
 	uv sync
 
 run-dev:
-	uv run mcp dev src/trace_lens/server.py
+	%uv run mcp dev src/trace_lens/server.py
+
+run:
+	%uv run python -m trace_lens.server
 
 .PHONY: sync sync-win sync-linux run-dev
 
@@ -66,7 +69,7 @@ start-tempo:
 
 health:
 	curl -s "http://127.0.0.1:16686/api/services" && echo ""
-    curl -s "http://127.0.0.1:3200/ready" && echo ""
+	curl -s "http://127.0.0.1:3200/ready" && echo ""
 
 build:
 	uv build

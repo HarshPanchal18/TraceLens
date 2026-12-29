@@ -14,13 +14,13 @@ sync-linux: export UV_PROJECT_ENVIRONMENT := .venv-linux
 sync-linux:
 	uv sync
 
-run-dev:
-	%uv run mcp dev src/trace_lens/server.py
+run-dev: export UV_PROJECT_ENVIRONMENT := .venv-win
+	uv run mcp dev src/trace_lens/server.py
 
 run:
-	%uv run python -m trace_lens.server
+	uv run python -m trace_lens.server
 
-.PHONY: sync sync-win sync-linux run-dev
+.PHONY: sync sync-win sync-linux run-dev run run-jaeger run-tempo health build publish mcp-publish
 
 run-jaeger:
 	docker rm -f jaeger 2>/dev/null || true

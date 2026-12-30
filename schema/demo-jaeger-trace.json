@@ -1,0 +1,63 @@
+{
+  "data": [
+    {
+      "traceID": "jaeger-random-001",
+      "spans": [
+        {
+          "traceID": "jaeger-random-001",
+          "spanID": "span-web",
+          "operationName": "POST /checkout",
+          "processID": "p1",
+          "references": [],
+          "startTime": 1000000,
+          "duration": 2500000,
+          "tags": [
+            { "key": "http.method", "type": "string", "value": "POST" },
+            { "key": "http.route", "type": "string", "value": "/checkout" },
+            { "key": "http.status_code", "type": "int64", "value": 500 }
+          ],
+          "logs": []
+        },
+        {
+          "traceID": "jaeger-random-001",
+          "spanID": "span-payment",
+          "operationName": "charge.card",
+          "processID": "p2",
+          "parentSpanID": "span-web",
+          "references": [{ "refType": "CHILD_OF", "spanID": "span-web" }],
+          "startTime": 1200000,
+          "duration": 1800000,
+          "tags": [
+            { "key": "db.system", "type": "string", "value": "stripe" },
+            { "key": "db.operation", "type": "string", "value": "charge" }
+          ],
+          "logs": []
+        },
+        {
+          "traceID": "jaeger-random-001",
+          "spanID": "span-inventory",
+          "operationName": "reserve.stock",
+          "processID": "p3",
+          "parentSpanID": "span-web",
+          "references": [{ "refType": "CHILD_OF", "spanID": "span-web" }],
+          "startTime": 1300000,
+          "duration": 2200000,
+          "tags": [
+            { "key": "db.system", "type": "string", "value": "mysql" },
+            {
+              "key": "db.statement",
+              "type": "string",
+              "value": "UPDATE inventory SET qty = qty - 1 WHERE sku = ?"
+            }
+          ],
+          "logs": []
+        }
+      ],
+      "processes": {
+        "p1": { "serviceName": "web-api" },
+        "p2": { "serviceName": "payment-svc" },
+        "p3": { "serviceName": "inventory-svc" }
+      }
+    }
+  ]
+}

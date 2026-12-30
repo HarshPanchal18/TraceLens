@@ -68,6 +68,46 @@ Default ports when running both backends side by side:
 | Jaeger | 16686 | 4318 | 4317 | `http://<HOST_IP>:16686` |
 | Tempo | 3200 | 14318 | 14317 | `http://<HOST_IP>:3200` |
 
+## Preview
+
+```markdown
+> Analyze the Jaeger trace at `schema/demo-jaeger-trace.json`. Which service is the bottleneck, what is the critical path, and why did the checkout return HTTP **500**?
+
+I'm tracing the span durations and parent-child relationships from the supplied Jaeger JSON to identify the slowest service, the end-to-end path, and the 500 error source.
+
+Analyzed `demo-jaeger-trace.json`.
+
+- **Bottleneck:** `inventory-svc`, operation `reserve.stock`
+  - Duration: **2,200 ms**, compared with payment’s 1,800 ms.
+  - The 500 ms inventory statement is visible in `lines 38–52`.
+
+- **Critical path:** `web-api::POST /checkout` → `inventory-svc::reserve.stock`
+  - Inventory starts later and finishes last, at 3,500 ms from the trace start.
+
+- **HTTP 500 cause:** The root checkout span explicitly records `http.status_code = 500` in `line 17`.
+  - The trace contains no exception or downstream error log identifying the underlying cause. It confirms the HTTP failure but does not prove which service produced it.
+
+---
+
+> Analyze the Tempo trace at `schema/demo-tempo-trace.json`. Compare self-time vs total time across spans, identify the error span, and explain what caused the thumbnail generation to fail.
+
+I'm reading the Tempo resource attributes and span hierarchy, then applying the analyzer’s exclusive-duration calculation to separate processing time from child latency.
+
+Analyzed `demo-tempo-trace.json`:
+
+| Span | Service | Total time | Child time | Self-time |
+|---|---|---:|---:|---:|
+| `POST /upload` | `video-gateway` | 4,000 ms | 3,000 ms | **1,000 ms** |
+| `transcode.video` | `video-gateway` | 3,000 ms | 0 ms | **3,000 ms** |
+| `thumbnails.generate` | `video-gateway` | 1,500 ms | 0 ms | **1,500 ms** |
+
+- The bottleneck by self-time is `transcode.video` at 3,000 ms.
+- The critical path is `POST /upload` → `transcode.video`, because transcode finishes at 8.5 seconds while thumbnail generation finishes earlier at 7.5 seconds.
+- The error span is `thumbnails.generate`: its Tempo status is `ERROR` (`code: 2`), and it reports S3 `AccessDenied`.
+
+Thumbnail generation failed because an S3 `PutObject` operation was blocked by the bucket policy. The exception message is: **“bucket policy blocks PutObject.”** This is independent of the longer video transcoding work.
+```
+
 ## Local Verification
 
 1. Start the backends:

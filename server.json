@@ -3,7 +3,7 @@
   "name": "io.github.HarshPanchal18/TraceLens",
   "icons": [
     {
-      "src": "https://raw.githubusercontent.com/HarshPanchal18/TraceLens/main/assets/tracelens-logo.svg",
+      "src": "https://raw.githubusercontent.com/HarshPanchal18/TraceLens/main/assets/logo.svg",
       "mimeType": "image/svg+xml",
       "sizes": ["any"],
       "theme": "light"
@@ -14,12 +14,12 @@
     "url": "https://github.com/HarshPanchal18/TraceLens",
     "source": "github"
   },
-  "version": "0.7.0",
+  "version": "0.7.1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "trace-lens-mcp",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "transport": {
         "type": "stdio"
       },

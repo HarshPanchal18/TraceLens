@@ -14,7 +14,7 @@ sync-linux: export UV_PROJECT_ENVIRONMENT := .venv-linux
 sync-linux:
 	uv sync
 
-run-dev: export UV_PROJECT_ENVIRONMENT := .venv-win
+run-dev:
 	uv run mcp dev src/trace_lens/server.py
 
 run:

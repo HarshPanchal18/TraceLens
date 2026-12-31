@@ -1,0 +1,42 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HarshPanchal18/TraceLens",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/HarshPanchal18/TraceLens/main/assets/tracelens-logo.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"],
+      "theme": "light"
+    }
+  ],
+  "description": "Analyze Jaeger and Grafana Tempo distributed traces to find critical-path bottlenecks.",
+  "repository": {
+    "url": "https://github.com/HarshPanchal18/TraceLens",
+    "source": "github"
+  },
+  "version": "0.7.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "trace-lens-mcp",
+      "version": "0.7.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "TRACE_BACKEND",
+          "description": "Tracing backend type: 'auto' (default, detected from URL), 'jaeger', or 'tempo'",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TRACE_BACKEND_URL",
+          "description": "Base URL of Jaeger (:16686) or Tempo (:3200) Query API",
+          "isRequired": true,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

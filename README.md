@@ -5,14 +5,45 @@
 <img src="https://raw.githubusercontent.com/HarshPanchal18/TraceLens/refs/heads/main/assets/logo.svg" alt="TraceLens MCP Logo" width="120" height="120" />
 <br>
 Distributed trace <b>DAG analyzer and critical-path bottleneck extractor</b> for Jaeger and Grafana Tempo.
-<br><br>
+<br>
 </center>
+
+## Introduction
+
+TraceLens MCP gives your AI assistant direct access to your observability backend. As an MCP (Model Context Protocol) server, it lets Claude, Cursor, Windsurf, Gemini CLI, and any MCP client query OpenTelemetry traces from your LLM/GenAI applications and reason about them — find expensive calls, debug errors, compare model performance, track token usage — without copy-pasting trace JSON into a chat window.
 
 ---
 <!-- ![PyPI Downloads](https://img.shields.io/pypi/dd/trace-lens-mcp) | -->
 ![PyPI Downloads](https://img.shields.io/pypi/dw/trace-lens-mcp?style=plastic&label=PyPi%20Downloads)
 <!-- ![PyPI Downloads](https://img.shields.io/pypi/dm/trace-lens-mcp) -->
 [![Tracelens MCP server](https://mcprush.com/badge/tracelens-mcp/card.svg)](https://mcprush.com/to/tracelens-mcp)
+[![TraceLens MCP MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/HarshPanchal18/TraceLens/badges/card.svg)](https://glama.ai/mcp/servers/HarshPanchal18/TraceLens)
+<!-- [![TraceLens MCP MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/HarshPanchal18/TraceLens/badges/score.svg)](https://glama.ai/mcp/servers/HarshPanchal18/TraceLens) -->
+
+## FAQs
+
+### What can you do with the server?
+
+TraceLens MCP analyzes distributed traces from Jaeger/Tempo and local trace files to identify critical-path bottlenecks.
+
+- Search recent slow traces for a service with duration, lookback, and limit filters.
+- Fetch and analyze a live trace by trace_id to rank critical-path bottlenecks and exclusive self-time.
+- Analyze a local JSON array of flat span objects with the same bottleneck engine.
+
+### Which integrations are available for this server?
+
+- Queries **Grafana Tempo**'s Query API to search slow traces and analyze trace DAGs, critical paths, and bottlenecks.
+- Queries **Jaeger**'s trace Query API to search slow traces and analyze trace DAGs, critical paths, and bottlenecks.
+
+### How do I use this server?
+
+1. See [installation](https://mcprush.com/harshpanchal18/tracelens-mcp#install) instructions for PyPI or local checkout.
+2. Wait a few minutes for the server to deploy.
+3. In the chat, type @ followed by the MCP server name and your instructions, e.g., `@TraceLens MCP Find the slowest traces from the last hour and show the top critical-path bottlenecks`
+
+That's it! The server will respond to your query, and you can continue using it as needed.
+
+---
 
 ## Preview
 
